@@ -15,6 +15,7 @@ import (
 
 	"github.com/filebrowser/filebrowser/v2/auth"
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
+	"github.com/filebrowser/filebrowser/v2/storage"
 	"github.com/filebrowser/filebrowser/v2/users"
 )
 
@@ -104,32 +105,45 @@ var userGetHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 	return renderJSON(w, r, u)
 })
 
-var userDeleteHandler = withSelfOrAdmin(func(_ http.ResponseWriter, r *http.Request, d *data) (int, error) {
-	if r.Body == nil {
-		return http.StatusBadRequest, fberrors.ErrEmptyRequest
-	}
-
-	var body struct {
-		CurrentPassword string `json:"current_password"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		return http.StatusBadRequest, err
-	}
-
-	if d.settings.AuthMethod == auth.MethodJSONAuth {
-		if !users.CheckPwd(body.CurrentPassword, d.user.Password) {
-			return http.StatusBadRequest, fberrors.ErrCurrentPasswordIncorrect
+func userDeleteHandler(uploadCache UploadCache) handleFunc {
+	return withSelfOrAdmin(func(_ http.ResponseWriter, r *http.Request, d *data) (int, error) {
+		if r.Body == nil {
+			return http.StatusBadRequest, fberrors.ErrEmptyRequest
 		}
-	}
 
-	err := d.store.Users.Delete(d.raw.(uint))
-	if err != nil {
-		return errToStatus(err), err
-	}
+		var body struct {
+			CurrentPassword string `json:"current_password"`
+		}
 
-	return http.StatusOK, nil
-})
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return http.StatusBadRequest, err
+		}
+
+		if d.settings.AuthMethod == auth.MethodJSONAuth {
+			if !users.CheckPwd(body.CurrentPassword, d.user.Password) {
+				return http.StatusBadRequest, fberrors.ErrCurrentPasswordIncorrect
+			}
+		}
+
+		var uploadCleaner storage.UserUploadCleaner
+		if candidate, ok := uploadCache.(storage.UserUploadCleaner); ok {
+			uploadCleaner = candidate
+		}
+
+		err := d.store.DeleteUser(
+			r.Context(),
+			d.server.Root,
+			d.server.FollowExternalSymlinks,
+			d.raw,
+			uploadCleaner,
+		)
+		if err != nil {
+			return errToStatus(err), err
+		}
+
+		return http.StatusOK, nil
+	})
+}
 
 var userPostHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 	req, err := getUser(w, r)

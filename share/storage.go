@@ -10,6 +10,7 @@ import (
 type StorageBackend interface {
 	All() ([]*Link, error)
 	FindByUserID(id uint) ([]*Link, error)
+	DeleteByUserID(id uint) error
 	GetByHash(hash string) (*Link, error)
 	GetPermanent(path string, id uint) (*Link, error)
 	Gets(path string, id uint) ([]*Link, error)
@@ -66,6 +67,13 @@ func (s *Storage) FindByUserID(id uint) ([]*Link, error) {
 	}
 
 	return links, nil
+}
+
+// DeleteByUserID removes every share owned by id in one backend operation.
+// User deletion uses this instead of loading and deleting links one by one, so
+// deleting an account does not become proportional to the number of shares.
+func (s *Storage) DeleteByUserID(id uint) error {
+	return s.back.DeleteByUserID(id)
 }
 
 // GetByHash wraps a StorageBackend.GetByHash.

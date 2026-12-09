@@ -35,6 +35,17 @@ func (s shareBackend) FindByUserID(id uint) ([]*share.Link, error) {
 	return v, err
 }
 
+func (s shareBackend) DeleteByUserID(id uint) error {
+	// Storm's query delete runs in one Bolt write transaction and removes the
+	// primary record plus its index entries. This only touches share records;
+	// it never walks or deletes the user's files.
+	err := s.db.Select(q.Eq("UserID", id)).Delete(&share.Link{})
+	if errors.Is(err, storm.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
 func (s shareBackend) GetByHash(hash string) (*share.Link, error) {
 	var v share.Link
 	err := s.db.One("Hash", hash, &v)

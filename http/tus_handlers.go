@@ -1,6 +1,7 @@
 package fbhttp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +62,12 @@ func tusPostHandler(cache UploadCache) handleFunc {
 		if !d.user.Perm.Create || !d.Check(r.URL.Path) {
 			return http.StatusForbidden, nil
 		}
+
+		uploadLease, err := beginUploadLease(cache, d.user.ID)
+		if err != nil {
+			return http.StatusConflict, err
+		}
+		defer uploadLease.End()
 
 		file, err := files.NewFileInfo(&files.FileOptions{
 			Fs:         d.user.Fs,
@@ -131,7 +138,7 @@ func tusPostHandler(cache UploadCache) handleFunc {
 		// The removal callback deletes an abandoned upload through the user's
 		// scoped filesystem, so eviction cannot follow a symlink out of scope.
 		uploadPath := r.URL.Path
-		cache.Register(file.RealPath(), uploadLength, func() error {
+		registerUserUpload(cache, d.user.ID, uploadPath, file.RealPath(), uploadLength, func() error {
 			return d.user.Fs.Remove(uploadPath)
 		})
 
@@ -182,7 +189,10 @@ func tusPatchHandler(cache UploadCache) handleFunc {
 		// A rejected chunk is still a chunk the client is streaming: read what is
 		// left of it so the answer reaches the client on a connection that stays
 		// usable, instead of being lost to a reset.
-		if status >= 400 {
+		// Deletion termination is different: the account and upload gate are
+		// gone, so reply immediately and let the server close the stalled
+		// request/connection rather than draining its body.
+		if status >= 400 && !errors.Is(err, ErrUserDeletionInProgress) {
 			drainRequestBody(r)
 		}
 		return status, err
@@ -193,6 +203,13 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 	if !d.user.Perm.Create || !d.Check(r.URL.Path) {
 		return http.StatusForbidden, nil
 	}
+
+	uploadLease, err := beginUploadLease(cache, d.user.ID)
+	if err != nil {
+		return http.StatusConflict, err
+	}
+	defer uploadLease.End()
+
 	if r.Header.Get("Content-Type") != "application/offset+octet-stream" {
 		return http.StatusUnsupportedMediaType, nil
 	}
@@ -263,8 +280,12 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 	// PATCH could stream arbitrary data to disk regardless of the length the
 	// client declared when the upload was created.
 	remaining := uploadLength - uploadOffset
-	bytesWritten, err := io.Copy(openFile, io.LimitReader(r.Body, remaining+1))
+	uploadReader := &contextReader{ctx: uploadLease.Context(), r: r.Body}
+	bytesWritten, err := io.Copy(openFile, io.LimitReader(uploadReader, remaining+1))
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return http.StatusConflict, ErrUserDeletionInProgress
+		}
 		return http.StatusInternalServerError, fmt.Errorf("could not write to file: %w", err)
 	}
 	if bytesWritten > remaining {
@@ -298,6 +319,12 @@ func tusDeleteHandler(cache UploadCache) handleFunc {
 		if r.URL.Path == "/" || !d.user.Perm.Delete {
 			return http.StatusForbidden, nil
 		}
+
+		uploadLease, err := beginUploadLease(cache, d.user.ID)
+		if err != nil {
+			return http.StatusConflict, err
+		}
+		defer uploadLease.End()
 
 		file, err := files.NewFileInfo(&files.FileOptions{
 			Fs:         d.user.Fs,

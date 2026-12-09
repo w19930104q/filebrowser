@@ -135,6 +135,12 @@ func withUser(fn handleFunc) handleFunc {
 
 		d.user, err = d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, tk.User.ID)
 		if err != nil {
+			if errors.Is(err, fberrors.ErrNotExist) {
+				// The account was deleted (or the token names an identity that
+				// no longer exists). A valid signature alone must not keep a
+				// deleted user's session alive until its JWT expiry.
+				return http.StatusUnauthorized, nil
+			}
 			return http.StatusInternalServerError, err
 		}
 

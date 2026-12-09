@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -17,14 +18,27 @@ var usersRmCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: withStore(func(_ *cobra.Command, args []string, st *store) error {
 		username, id := parseUsernameOrID(args[0])
-		var err error
-
+		target := interface{}(id)
 		if username != "" {
-			err = st.Users.Delete(username)
-		} else {
-			err = st.Users.Delete(id)
+			target = username
 		}
 
+		server, err := st.Settings.GetServer()
+		if err != nil {
+			return err
+		}
+
+		// The CLI process does not own the running server's in-memory upload
+		// sessions; the HTTP delete path passes its upload cache. This still
+		// removes all persisted shares and the user record, and therefore
+		// invalidates every existing JWT on the next authenticated request.
+		err = st.DeleteUser(
+			context.Background(),
+			server.Root,
+			server.FollowExternalSymlinks,
+			target,
+			nil,
+		)
 		if err != nil {
 			return err
 		}

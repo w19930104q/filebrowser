@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -62,8 +63,19 @@ list or set it to 0.`,
 				return err
 			}
 
+			server, err := st.Settings.GetServer()
+			if err != nil {
+				return err
+			}
+
 			for _, user := range oldUsers {
-				err = st.Users.Delete(user.ID)
+				err = st.DeleteUser(
+					context.Background(),
+					server.Root,
+					server.FollowExternalSymlinks,
+					user.ID,
+					nil,
+				)
 				if err != nil {
 					return err
 				}

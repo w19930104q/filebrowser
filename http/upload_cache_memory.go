@@ -2,10 +2,14 @@ package fbhttp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
+
+	"github.com/filebrowser/filebrowser/v2/users"
 )
 
 const uploadCacheTTL = 3 * time.Minute
@@ -35,13 +39,16 @@ type UploadCache interface {
 
 // memoryUploadEntry is the value stored for each active upload.
 type memoryUploadEntry struct {
-	size   int64
-	remove func() error
+	userID      uint
+	virtualPath string
+	size        int64
+	remove      func() error
 }
 
 // memoryUploadCache is an upload cache for single replica deployments
 type memoryUploadCache struct {
 	cache *ttlcache.Cache[string, memoryUploadEntry]
+	gates *uploadGateRegistry
 }
 
 func newMemoryUploadCache() *memoryUploadCache {
@@ -62,11 +69,20 @@ func newMemoryUploadCache() *memoryUploadCache {
 	})
 	go cache.Start()
 
-	return &memoryUploadCache{cache: cache}
+	return &memoryUploadCache{cache: cache, gates: newUploadGateRegistry()}
 }
 
 func (c *memoryUploadCache) Register(filePath string, fileSize int64, remove func() error) {
 	c.cache.Set(filePath, memoryUploadEntry{size: fileSize, remove: remove}, uploadCacheTTL)
+}
+
+func (c *memoryUploadCache) RegisterUser(userID uint, virtualPath string, filePath string, fileSize int64, remove func() error) {
+	c.cache.Set(filePath, memoryUploadEntry{
+		userID:      userID,
+		virtualPath: virtualPath,
+		size:        fileSize,
+		remove:      remove,
+	}, uploadCacheTTL)
 }
 
 func (c *memoryUploadCache) Complete(filePath string) {
@@ -83,6 +99,51 @@ func (c *memoryUploadCache) GetLength(filePath string) (int64, error) {
 
 func (c *memoryUploadCache) Touch(filePath string) {
 	c.cache.Touch(filePath)
+}
+
+func (c *memoryUploadCache) BeginUserUpload(userID uint) (UploadLease, error) {
+	return c.gates.begin(userID)
+}
+
+func (c *memoryUploadCache) CleanupUserUploads(ctx context.Context, user *users.User) error {
+	waitForActive := c.gates.startDeletion(user.ID)
+
+	activeDone := make(chan struct{})
+	go func() {
+		waitForActive()
+		close(activeDone)
+	}()
+
+	select {
+	case <-activeDone:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	// Snapshot before deleting. ttlcache.Range walks the live LRU list, and
+	// deleting the current item from inside its callback can terminate the
+	// iteration early.
+	items := c.cache.Items()
+	var removalErrs []error
+	for key, item := range items {
+		entry := item.Value()
+		if entry.userID != user.ID {
+			continue
+		}
+
+		if entry.remove != nil {
+			if err := entry.remove(); err != nil && !os.IsNotExist(err) {
+				removalErrs = append(removalErrs, fmt.Errorf("remove partial upload %q: %w", key, err))
+			}
+		}
+		c.cache.Delete(key)
+	}
+
+	return errors.Join(removalErrs...)
+}
+
+func (c *memoryUploadCache) ResetUserUploadDeletion(userID uint) {
+	c.gates.reset(userID)
 }
 
 func (c *memoryUploadCache) Close() {

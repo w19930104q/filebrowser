@@ -1,12 +1,14 @@
 package bolt
 
 import (
+	"errors"
 	"os"
 	"sort"
 	"testing"
 
 	"github.com/asdine/storm/v3"
 
+	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/share"
 )
 
@@ -96,7 +98,7 @@ func TestDeleteWithPathPrefixTrailingSlash(t *testing.T) {
 		{Hash: "u1-a", Path: "/a", UserID: 1},
 		{Hash: "u1-a-child", Path: "/a/child.txt", UserID: 1},
 		{Hash: "u1-abc", Path: "/abc", UserID: 1}, // sibling sharing a byte prefix
-		{Hash: "u2-a", Path: "/a", UserID: 2},      // other user, must remain
+		{Hash: "u2-a", Path: "/a", UserID: 2},     // other user, must remain
 	}
 	for _, l := range links {
 		if err := s.Save(l); err != nil {
@@ -119,6 +121,49 @@ func TestDeleteWithPathPrefixTrailingSlash(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("remaining hashes = %v, want %v", got, want)
 		}
+	}
+}
+
+func TestUID73945DeleteByUserID(t *testing.T) {
+	t.Parallel()
+
+	s := newTestShareBackend(t)
+	links := []*share.Link{
+		{Hash: "u1-a", Path: "/a", UserID: 1},
+		{Hash: "u1-child", Path: "/a/child.txt", UserID: 1},
+		{Hash: "u2-a", Path: "/a", UserID: 2},
+		{Hash: "u2-child", Path: "/b.txt", UserID: 2},
+	}
+	for _, link := range links {
+		if err := s.Save(link); err != nil {
+			t.Fatalf("failed to save link %s: %v", link.Hash, err)
+		}
+	}
+
+	if err := s.DeleteByUserID(1); err != nil {
+		t.Fatalf("DeleteByUserID returned error: %v", err)
+	}
+
+	got := remainingHashes(t, s)
+	want := []string{"u2-a", "u2-child"}
+	if len(got) != len(want) {
+		t.Fatalf("remaining hashes = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("remaining hashes = %v, want %v", got, want)
+		}
+	}
+
+	if _, err := s.FindByUserID(1); !errors.Is(err, fberrors.ErrNotExist) {
+		t.Fatalf("user 1 index still resolves shares: err=%v", err)
+	}
+	userTwo, err := s.FindByUserID(2)
+	if err != nil {
+		t.Fatalf("FindByUserID(2): %v", err)
+	}
+	if len(userTwo) != 2 {
+		t.Fatalf("user 2 shares = %d, want 2", len(userTwo))
 	}
 }
 
