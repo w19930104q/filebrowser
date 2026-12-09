@@ -13,6 +13,12 @@ var (
 
 type condition func(path string) bool
 
+type searchOptions struct {
+	CaseSensitive bool
+	Conditions    []condition
+	Terms         []string
+}
+
 func extensionCondition(extension string) condition {
 	return func(path string) bool {
 		return filepath.Ext(path) == "."+extension

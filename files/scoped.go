@@ -18,6 +18,10 @@ import (
 // dereference a symlink at the OS layer (open, stat, lstat, chmod, …).
 type ScopedFs struct {
 	base *afero.BasePathFs
+	// metadataRoot is set when the wrapped source is the local OS filesystem.
+	// It lets search reconcile metadata with a fast directory walk while all
+	// content opens still pass through this scope's symlink guard.
+	metadataRoot string
 }
 
 var (
@@ -34,7 +38,11 @@ func NewScopedFs(source afero.Fs, path string) *ScopedFs {
 	if s, ok := source.(*ScopedFs); ok {
 		source = s.base
 	}
-	return &ScopedFs{base: afero.NewBasePathFs(source, path).(*afero.BasePathFs)}
+	scoped := &ScopedFs{base: afero.NewBasePathFs(source, path).(*afero.BasePathFs)}
+	if _, ok := source.(*afero.OsFs); ok {
+		scoped.metadataRoot = filepath.Clean(path)
+	}
+	return scoped
 }
 
 // NewFs builds a user filesystem rooted at path. When followExternal is true it
@@ -62,6 +70,19 @@ func BasePath(fs afero.Fs) *afero.BasePathFs {
 
 // BasePathFs returns the underlying *afero.BasePathFs.
 func (s *ScopedFs) BasePathFs() *afero.BasePathFs { return s.base }
+
+// SearchMetadataRoot maps a virtual search scope to its real on-disk path when
+// this scoped filesystem is backed directly by afero.OsFs.
+func (s *ScopedFs) SearchMetadataRoot(scope string) (string, bool) {
+	if s.metadataRoot == "" {
+		return "", false
+	}
+	realPath, err := s.base.RealPath(scope)
+	if err != nil {
+		return "", false
+	}
+	return realPath, true
+}
 
 // RealPath resolves a scoped path to the real on-disk path by delegating to
 // the underlying BasePathFs. This is needed by callers that need the actual
