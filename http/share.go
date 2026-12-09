@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/share"
 	"github.com/filebrowser/filebrowser/v2/users"
@@ -152,6 +153,11 @@ var shareDeleteHandler = withPermShare(func(_ http.ResponseWriter, r *http.Reque
 	}
 
 	err = d.store.Share.Delete(hash)
+	if err == nil {
+		// Only the shared path is recorded — never the hash, token or
+		// download password.
+		d.auditLog(r, audit.ActionShareDelete, link.Path)
+	}
 	return errToStatus(err), err
 })
 
@@ -233,6 +239,10 @@ var sharePostHandler = withPermShare(func(w http.ResponseWriter, r *http.Request
 	if err := d.store.Share.Save(s); err != nil {
 		return http.StatusInternalServerError, err
 	}
+
+	// Only the shared path is recorded — never the hash, token or
+	// download password.
+	d.auditLog(r, audit.ActionShareCreate, s.Path)
 
 	return renderJSON(w, r, toShareResponse(s))
 })

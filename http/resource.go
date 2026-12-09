@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/files"
 	"github.com/filebrowser/filebrowser/v2/fileutils"
@@ -126,6 +127,7 @@ func resourceDeleteHandler(fileCache FileCache) handleFunc {
 			return errToStatus(err), err
 		}
 
+		d.auditLog(r, audit.ActionFileDelete, r.URL.Path)
 		return http.StatusNoContent, nil
 	})
 }
@@ -141,6 +143,9 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 			err := d.RunHook(func() error {
 				return d.user.Fs.MkdirAll(r.URL.Path, d.settings.DirMode)
 			}, "upload", r.URL.Path, "", d.user)
+			if err == nil {
+				d.auditLog(r, audit.ActionFileCreate, r.URL.Path)
+			}
 			return errToStatus(err), err
 		}
 
@@ -181,6 +186,8 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 
 		if err != nil {
 			_ = d.user.Fs.RemoveAll(r.URL.Path)
+		} else {
+			d.auditLog(r, audit.ActionUpload, r.URL.Path)
 		}
 
 		return errToStatus(err), err
@@ -215,6 +222,10 @@ var resourcePutHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 		w.Header().Set("ETag", etag)
 		return nil
 	}, "save", r.URL.Path, "", d.user)
+
+	if err == nil {
+		d.auditLog(r, audit.ActionFileUpdate, r.URL.Path)
+	}
 
 	return errToStatus(err), err
 })
@@ -270,6 +281,14 @@ func resourcePatchHandler(fileCache FileCache) handleFunc {
 		err = d.RunHook(func() error {
 			return patchAction(r.Context(), action, src, dst, d, fileCache)
 		}, action, src, dst, d.user)
+
+		if err == nil {
+			auditAction := audit.ActionFileMove
+			if action == "copy" {
+				auditAction = audit.ActionFileCopy
+			}
+			d.auditLog(r, auditAction, src+" -> "+dst)
+		}
 
 		return errToStatus(err), err
 	})

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	"github.com/filebrowser/filebrowser/v2/files"
 	"github.com/spf13/afero"
 )
@@ -288,6 +289,7 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 	if newOffset >= uploadLength {
 		cache.Complete(file.RealPath())
 		_ = d.RunHook(func() error { return nil }, "upload", r.URL.Path, "", d.user)
+		d.auditLog(r, audit.ActionUpload, r.URL.Path)
 	}
 
 	return http.StatusNoContent, nil

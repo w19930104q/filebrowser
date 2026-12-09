@@ -1,8 +1,10 @@
 package fbhttp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/golang-jwt/jwt/v5/request"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	fbAuth "github.com/filebrowser/filebrowser/v2/auth"
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/settings"
@@ -159,6 +162,16 @@ func loginHandler(tokenExpireTime time.Duration) handleFunc {
 			r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodySize)
 		}
 
+		// Buffer the body so the attempted username can be extracted for
+		// the audit log if authentication fails. The body is capped by
+		// maxAuthBodySize, so this cannot be abused for memory exhaustion.
+		// Only non-sensitive fields (the username) are ever logged.
+		var body []byte
+		if r.Body != nil {
+			body, _ = io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+
 		auther, err := d.store.Auth.Get(d.settings.AuthMethod)
 		if err != nil {
 			return http.StatusInternalServerError, err
@@ -167,13 +180,37 @@ func loginHandler(tokenExpireTime time.Duration) handleFunc {
 		user, err := auther.Auth(r, d.store.Users, d.settings, d.server)
 		switch {
 		case errors.Is(err, os.ErrPermission):
+			d.auditLogAs(r, audit.ActionLoginFailed, "", attemptedUsername(r, d, body))
 			return http.StatusForbidden, nil
 		case err != nil:
 			return http.StatusInternalServerError, err
 		}
 
+		d.auditLogAs(r, audit.ActionLogin, "", user.Username)
 		return printToken(w, r, d, user, tokenExpireTime)
 	}
+}
+
+// attemptedUsername extracts the username a failed login tried to use, for
+// audit purposes. It handles the JSON auth body and the proxy auth header;
+// anything else yields an empty actor.
+func attemptedUsername(r *http.Request, d *data, body []byte) string {
+	switch d.settings.AuthMethod {
+	case fbAuth.MethodProxyAuth:
+		if auther, err := d.store.Auth.Get(fbAuth.MethodProxyAuth); err == nil {
+			if proxy, ok := auther.(*fbAuth.ProxyAuth); ok {
+				return r.Header.Get(proxy.Header)
+			}
+		}
+	case fbAuth.MethodJSONAuth, fbAuth.MethodHookAuth:
+		var parsed struct {
+			Username string `json:"username"`
+		}
+		if err := json.Unmarshal(body, &parsed); err == nil {
+			return parsed.Username
+		}
+	}
+	return ""
 }
 
 type signupBody struct {
@@ -238,6 +275,8 @@ var signupHandler = func(w http.ResponseWriter, r *http.Request, d *data) (int, 
 	} else if err != nil {
 		return http.StatusInternalServerError, err
 	}
+
+	d.auditLogAs(r, audit.ActionUserCreate, "users/"+user.Username, user.Username)
 
 	return http.StatusOK, nil
 }

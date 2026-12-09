@@ -13,6 +13,7 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	"github.com/filebrowser/filebrowser/v2/auth"
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/users"
@@ -123,10 +124,18 @@ var userDeleteHandler = withSelfOrAdmin(func(_ http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	// Resolve the target username for the audit record before deleting.
+	deletedUsername := strconv.FormatUint(uint64(d.raw.(uint)), 10)
+	if target, getErr := d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, d.raw.(uint)); getErr == nil {
+		deletedUsername = target.Username
+	}
+
 	err := d.store.Users.Delete(d.raw.(uint))
 	if err != nil {
 		return errToStatus(err), err
 	}
+
+	d.auditLog(r, audit.ActionUserDelete, "users/"+deletedUsername)
 
 	return http.StatusOK, nil
 })
@@ -172,6 +181,8 @@ var userPostHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+
+	d.auditLog(r, audit.ActionUserCreate, "users/"+req.Data.Username)
 
 	w.Header().Set("Location", "/settings/users/"+strconv.FormatUint(uint64(req.Data.ID), 10))
 	return http.StatusCreated, nil
@@ -264,6 +275,8 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+
+	d.auditLog(r, audit.ActionUserUpdate, "users/"+req.Data.Username)
 
 	return http.StatusOK, nil
 })

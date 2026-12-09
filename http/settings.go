@@ -21,6 +21,7 @@ type settingsData struct {
 	Tus                   settings.Tus          `json:"tus"`
 	Shell                 []string              `json:"shell"`
 	Commands              map[string][]string   `json:"commands"`
+	AuditMaxEntries       uint64                `json:"auditMaxEntries"`
 }
 
 var settingsGetHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
@@ -37,6 +38,7 @@ var settingsGetHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, 
 		Tus:                   d.settings.Tus,
 		Shell:                 d.settings.Shell,
 		Commands:              d.settings.Commands,
+		AuditMaxEntries:       d.settings.AuditMaxEntries,
 	}
 
 	return renderJSON(w, r, data)
@@ -60,7 +62,17 @@ var settingsPutHandler = withAdmin(func(_ http.ResponseWriter, r *http.Request, 
 	d.settings.Shell = req.Shell
 	d.settings.Commands = req.Commands
 	d.settings.HideLoginButton = req.HideLoginButton
+	d.settings.AuditMaxEntries = req.AuditMaxEntries
 
 	err = d.store.Settings.Save(d.settings)
+	if err != nil {
+		return errToStatus(err), err
+	}
+
+	// Apply the retention cap to the running audit store immediately.
+	if d.store.Audit != nil {
+		d.store.Audit.SetMaxEntries(int64(d.settings.AuditMaxEntries))
+	}
+
 	return errToStatus(err), err
 })

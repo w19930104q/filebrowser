@@ -16,6 +16,9 @@ const DefaultMinimumPasswordLength = 12
 const DefaultFileMode = 0640
 const DefaultDirMode = 0750
 
+// DefaultAuditMaxEntries is the default upper bound on stored audit records.
+const DefaultAuditMaxEntries = 1_000_000
+
 // AuthMethod describes an authentication method.
 type AuthMethod string
 
@@ -38,6 +41,7 @@ type Settings struct {
 	FileMode              fs.FileMode         `json:"fileMode"`
 	DirMode               fs.FileMode         `json:"dirMode"`
 	HideDotfiles          bool                `json:"hideDotfiles"`
+	AuditMaxEntries       uint64              `json:"auditMaxEntries"`
 }
 
 // GetRules implements rules.Provider.

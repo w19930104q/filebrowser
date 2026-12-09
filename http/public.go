@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	"github.com/filebrowser/filebrowser/v2/files"
 	"github.com/filebrowser/filebrowser/v2/share"
 	"golang.org/x/crypto/bcrypt"
@@ -130,6 +131,11 @@ var publicShareHandler = withHashFile(func(w http.ResponseWriter, r *http.Reques
 
 var publicDlHandler = withHashFile(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
 	file := d.raw.(*files.FileInfo)
+
+	// Public downloads are anonymous: record the shared path and source IP
+	// with an explicit anonymous actor instead of the share owner's name.
+	d.auditLogAs(r, audit.ActionDownload, file.Path, "(anonymous)")
+
 	if !file.IsDir {
 		return rawFileHandler(w, r, file)
 	}

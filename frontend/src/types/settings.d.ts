@@ -3,6 +3,7 @@ interface ISettings {
   createUserDir: boolean;
   hideLoginButton: boolean;
   minimumPasswordLength: number;
+  auditMaxEntries: number;
   userHomeBasePath: string;
   defaults: SettingsDefaults;
   authMethod: string;

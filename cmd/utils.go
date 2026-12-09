@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/viper"
 	yaml "gopkg.in/yaml.v3"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	"github.com/filebrowser/filebrowser/v2/settings"
 	"github.com/filebrowser/filebrowser/v2/storage"
 	"github.com/filebrowser/filebrowser/v2/storage/bolt"
@@ -184,6 +185,17 @@ func withViperAndStore(fn func(cmd *cobra.Command, args []string, v *viper.Viper
 			return err
 		}
 
+		auditStore, err := audit.Open(auditDatabasePath(path), 0)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := auditStore.Close(); err != nil {
+				log.Printf("ERROR: closing audit database: %v", err)
+			}
+		}()
+		storage.Audit = auditStore
+
 		store := &store{
 			Storage:         storage,
 			databaseExisted: exists,
@@ -191,6 +203,16 @@ func withViperAndStore(fn func(cmd *cobra.Command, args []string, v *viper.Viper
 
 		return fn(cmd, args, v, store)
 	}
+}
+
+// auditDatabasePath derives the audit database path from the main database
+// path: "filebrowser.db" becomes "filebrowser.audit.db".
+func auditDatabasePath(dbPath string) string {
+	ext := filepath.Ext(dbPath)
+	if ext == "" {
+		return dbPath + ".audit.db"
+	}
+	return strings.TrimSuffix(dbPath, ext) + ".audit" + ext
 }
 
 func withStore(fn func(cmd *cobra.Command, args []string, store *store) error, options storeOptions) cobraFunc {

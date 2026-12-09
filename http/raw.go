@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/filebrowser/filebrowser/v2/audit"
 	"github.com/filebrowser/filebrowser/v2/files"
 	"github.com/filebrowser/filebrowser/v2/fileutils"
 	"github.com/filebrowser/filebrowser/v2/users"
@@ -95,6 +96,8 @@ var rawHandler = withUser(func(w http.ResponseWriter, r *http.Request, d *data) 
 		setContentDisposition(w, r, file)
 		return 0, nil
 	}
+
+	d.auditLog(r, audit.ActionDownload, r.URL.Path)
 
 	if !file.IsDir {
 		return rawFileHandler(w, r, file)

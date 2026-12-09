@@ -15,6 +15,11 @@
               {{ t("settings.shareManagement") }}
             </li></router-link
           >
+          <router-link to="/settings/audit"
+            ><li :class="{ active: $route.path === '/settings/audit' }">
+              {{ t("settings.auditLog") }}
+            </li></router-link
+          >
           <router-link to="/settings/global" v-if="user?.perm.admin"
             ><li :class="{ active: $route.path === '/settings/global' }">
               {{ t("settings.globalSettings") }}

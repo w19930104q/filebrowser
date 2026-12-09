@@ -44,6 +44,18 @@
             />
           </p>
 
+          <p>
+            <label for="auditMaxEntries">{{
+              t("settings.auditMaxEntries")
+            }}</label>
+            <vue-number-input
+              controls
+              v-model.number="settings.auditMaxEntries"
+              id="auditMaxEntries"
+              :min="1"
+            />
+          </p>
+
           <h3>{{ t("settings.rules") }}</h3>
           <p class="small">{{ t("settings.globalRules") }}</p>
           <rules v-model:rules="settings.rules" />

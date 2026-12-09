@@ -192,6 +192,10 @@ user created with the credentials from options "username" and "password".`,
 		}
 		setupLog(server.Log)
 
+		if set, err := st.Settings.Get(); err == nil && st.Audit != nil {
+			st.Audit.SetMaxEntries(int64(set.AuditMaxEntries))
+		}
+
 		log.Println("NOTICE: File Browser is being wound down.")
 		log.Println("NOTICE: The project is archived on 2026-09-01, after which there will be no")
 		log.Println("NOTICE: further releases and no security fixes. Known unfixed issues are at")

@@ -43,6 +43,10 @@ func (s *Storage) Get() (*Settings, error) {
 		set.MinimumPasswordLength = DefaultMinimumPasswordLength
 	}
 
+	if set.AuditMaxEntries == 0 {
+		set.AuditMaxEntries = DefaultAuditMaxEntries
+	}
+
 	if set.Tus == (Tus{}) {
 		set.Tus = Tus{
 			ChunkSize:  DefaultTusChunkSize,
