@@ -18,6 +18,7 @@ import (
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/files"
 	"github.com/filebrowser/filebrowser/v2/fileutils"
+	"github.com/filebrowser/filebrowser/v2/recycle"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/spf13/afero"
 )
@@ -107,23 +108,35 @@ func resourceDeleteHandler(fileCache FileCache) handleFunc {
 			return errToStatus(err), err
 		}
 
-		err = d.store.Share.DeleteWithPathPrefix(file.Path, d.user.ID)
-		if err != nil {
-			log.Printf("WARNING: Error(s) occurred while deleting associated shares with file: %s", err)
-		}
-
 		// delete thumbnails
 		err = delThumbs(r.Context(), fileCache, file)
 		if err != nil {
 			return errToStatus(err), err
 		}
 
-		err = d.RunHook(func() error {
-			return d.user.Fs.RemoveAll(r.URL.Path)
-		}, "delete", r.URL.Path, "", d.user)
+		originalPath := slashClean(r.URL.Path)
+		sourcePath := d.user.FullPath(originalPath)
 
-		if err != nil {
-			return errToStatus(err), err
+		deleteErr := d.RunHook(func() error {
+			var operationErr error
+			_, operationErr = d.store.Recycle.Delete(recycle.DeleteRequest{
+				UserID:       d.user.ID,
+				Username:     d.user.Username,
+				OriginalPath: originalPath,
+				SourcePath:   sourcePath,
+			})
+			return operationErr
+		}, "delete", originalPath, "", d.user)
+		if deleteErr != nil {
+			return errToStatus(deleteErr), deleteErr
+		}
+
+		// The physical move has already made the original share path disappear,
+		// so public downloads cannot read the object even if this metadata
+		// cleanup is delayed. Remove the links as well so they no longer appear
+		// in share management.
+		if err = d.store.Share.DeleteWithPathPrefix(originalPath, d.user.ID); err != nil {
+			log.Printf("WARNING: Error(s) occurred while deleting associated shares with file: %s: %v", originalPath, err)
 		}
 
 		return http.StatusNoContent, nil

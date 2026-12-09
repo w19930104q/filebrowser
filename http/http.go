@@ -1,13 +1,17 @@
 package fbhttp
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
+	"path/filepath"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/spf13/afero"
 
 	"github.com/filebrowser/filebrowser/v2/files"
+	"github.com/filebrowser/filebrowser/v2/recycle"
 	"github.com/filebrowser/filebrowser/v2/settings"
 	"github.com/filebrowser/filebrowser/v2/storage"
 )
@@ -28,6 +32,11 @@ func NewHandler(
 ) (http.Handler, error) {
 	server.Clean()
 	server.CaseInsensitiveFs = files.CaseInsensitive(afero.NewOsFs(), server.Root)
+
+	if store.Recycle != nil {
+		store.Recycle.Root = filepath.Join(server.Root, recycle.DirName)
+		go store.Recycle.RunJanitor(context.Background(), time.Hour)
+	}
 
 	r := mux.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
@@ -78,6 +87,12 @@ func NewHandler(
 	api.PathPrefix("/share").Handler(monkey(shareGetsHandler, "/api/share")).Methods("GET")
 	api.PathPrefix("/share").Handler(monkey(sharePostHandler, "/api/share")).Methods("POST")
 	api.PathPrefix("/share").Handler(monkey(shareDeleteHandler, "/api/share")).Methods("DELETE")
+
+	api.Handle("/recycle/items", monkey(recycleListHandler, "/api/recycle")).Methods("GET")
+	api.Handle("/recycle/items/{id}/restore", monkey(recycleRestoreHandler, "/api/recycle")).Methods("POST")
+	api.Handle("/recycle/items/{id}", monkey(recyclePurgeHandler, "/api/recycle")).Methods("DELETE")
+	api.Handle("/recycle/empty", monkey(recycleEmptyHandler, "/api/recycle")).Methods("DELETE")
+	api.Handle("/recycle/cleanup", monkey(recycleCleanupHandler, "/api/recycle")).Methods("POST")
 
 	api.Handle("/settings", monkey(settingsGetHandler, "")).Methods("GET")
 	api.Handle("/settings", monkey(settingsPutHandler, "")).Methods("PUT")

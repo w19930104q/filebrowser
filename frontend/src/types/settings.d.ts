@@ -11,6 +11,8 @@ interface ISettings {
   tus: SettingsTus;
   shell: string[];
   commands: SettingsCommand;
+  recycleRetentionDays: number;
+  recycleQuotaBytes: number;
 }
 
 interface SettingsDefaults {

@@ -4,6 +4,7 @@ import (
 	"github.com/asdine/storm/v3"
 
 	"github.com/filebrowser/filebrowser/v2/auth"
+	"github.com/filebrowser/filebrowser/v2/recycle"
 	"github.com/filebrowser/filebrowser/v2/settings"
 	"github.com/filebrowser/filebrowser/v2/share"
 	"github.com/filebrowser/filebrowser/v2/storage"
@@ -16,6 +17,17 @@ func NewStorage(db *storm.DB) (*storage.Storage, error) {
 	shareStore := share.NewStorage(shareBackend{db: db})
 	settingsStore := settings.NewStorage(settingsBackend{db: db})
 	authStore := auth.NewStorage(authBackend{db: db}, userStore)
+	recycleStore := recycle.NewStore(recycleBackend{db: db})
+	recycleService := recycle.NewService(recycleStore, func() (recycle.Config, error) {
+		set, err := settings.NewStorage(settingsBackend{db: db}).Get()
+		if err != nil {
+			return recycle.Config{}, err
+		}
+		return recycle.Config{
+			RetentionDays: set.RecycleRetentionDays,
+			QuotaBytes:    set.RecycleQuotaBytes,
+		}, nil
+	})
 
 	err := save(db, "version", 2)
 	if err != nil {
@@ -27,5 +39,6 @@ func NewStorage(db *storm.DB) (*storage.Storage, error) {
 		Users:    userStore,
 		Share:    shareStore,
 		Settings: settingsStore,
+		Recycle:  recycleService,
 	}, nil
 }

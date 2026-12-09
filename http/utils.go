@@ -12,6 +12,7 @@ import (
 
 	libErrors "github.com/filebrowser/filebrowser/v2/errors"
 	imgErrors "github.com/filebrowser/filebrowser/v2/img"
+	"github.com/filebrowser/filebrowser/v2/recycle"
 )
 
 // slashClean canonicalizes a virtual path to the absolute, "/"-separated,
@@ -90,6 +91,12 @@ func errToStatus(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, libErrors.ErrRootUserDeletion):
 		return http.StatusForbidden
+	case errors.Is(err, recycle.ErrQuotaExceeded):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, recycle.ErrRestoreConflict):
+		return http.StatusConflict
+	case errors.Is(err, recycle.ErrItemNotFound):
+		return http.StatusNotFound
 	case errors.Is(err, imgErrors.ErrImageTooLarge):
 		return http.StatusRequestEntityTooLarge
 	default:

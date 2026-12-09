@@ -38,6 +38,8 @@ type Settings struct {
 	FileMode              fs.FileMode         `json:"fileMode"`
 	DirMode               fs.FileMode         `json:"dirMode"`
 	HideDotfiles          bool                `json:"hideDotfiles"`
+	RecycleRetentionDays  int                 `json:"recycleRetentionDays"`
+	RecycleQuotaBytes     int64               `json:"recycleQuotaBytes"`
 }
 
 // GetRules implements rules.Provider.

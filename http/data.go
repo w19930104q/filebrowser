@@ -4,7 +4,9 @@ import (
 	"log"
 	"net/http"
 	gopath "path"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/tomasen/realip"
 
@@ -35,11 +37,36 @@ type data struct {
 
 // Check implements rules.Checker.
 func (d *data) Check(path string) bool {
+	if !d.recyclePathAllowed(path) {
+		return false
+	}
+
 	if d.user.HideDotfiles && rules.MatchHidden(d.rulePath(path)) {
 		return false
 	}
 
 	return d.CheckRules(path)
+}
+
+// recyclePathAllowed hides the server-managed recycle root from ordinary file
+// APIs. The recycle service exposes its own authenticated endpoints and enforces
+// ownership separately.
+func (d *data) recyclePathAllowed(path string) bool {
+	if d.store == nil || d.store.Recycle == nil || d.user == nil || d.user.Fs == nil {
+		return true
+	}
+
+	recycleRoot := d.store.Recycle.RootDir()
+	target := d.user.FullPath(path)
+	rel, err := filepath.Rel(recycleRoot, target)
+	if err != nil {
+		return true
+	}
+	insideRecycleRoot := rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	if insideRecycleRoot {
+		return false
+	}
+	return true
 }
 
 // CheckRules reports whether the global and user rules allow path. Unlike
@@ -110,7 +137,7 @@ func handle(fn handleFunc, prefix string, store *storage.Storage, server *settin
 
 		if status != 0 {
 			txt := http.StatusText(status)
-			if status == http.StatusBadRequest && err != nil {
+			if status >= 400 && status < 500 && err != nil {
 				txt += " (" + err.Error() + ")"
 			}
 			http.Error(w, strconv.Itoa(status)+" "+txt, status)

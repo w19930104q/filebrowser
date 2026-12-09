@@ -44,6 +44,33 @@
             />
           </p>
 
+          <h3>{{ t("recycle.settingsTitle") }}</h3>
+          <p class="small">{{ t("recycle.retentionHelp") }}</p>
+          <p>
+            <label for="recycleRetentionDays">{{
+              t("recycle.retentionDays")
+            }}</label>
+            <vue-number-input
+              controls
+              v-model.number="settings.recycleRetentionDays"
+              id="recycleRetentionDays"
+              :min="1"
+              :max="3650"
+            />
+          </p>
+          <p>
+            <label for="recycleQuotaBytes">{{ t("recycle.quotaBytes") }}</label>
+            <input
+              id="recycleQuotaBytes"
+              class="input input--block"
+              type="text"
+              v-model="recycleQuotaText"
+              placeholder="0"
+              @change="applyRecycleQuota"
+            />
+          </p>
+          <p class="small">{{ t("recycle.quotaHelp") }}</p>
+
           <h3>{{ t("settings.rules") }}</h3>
           <p class="small">{{ t("settings.globalRules") }}</p>
           <rules v-model:rules="settings.rules" />
@@ -263,6 +290,7 @@ const originalSettings = ref<ISettings | null>(null);
 const settings = ref<ISettings | null>(null);
 const debounceTimeout = ref<number | null>(null);
 const pendingChunkSize = ref<string | null>(null);
+const recycleQuotaText = ref<string>("");
 
 const commandObject = ref<{
   [key: string]: string[] | string;
@@ -314,6 +342,41 @@ const applyChunkSize = () => {
   pendingChunkSize.value = null;
 };
 
+const parseRecycleQuota = (input: string): number | null => {
+  const text = input.trim();
+  if (text === "") return 0;
+
+  const match = /^(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)?$/i.exec(text);
+  if (!match) return null;
+
+  const value = Number.parseFloat(match[1]);
+  const unit = (match[2] ?? "B").toUpperCase();
+  const factors: Record<string, number> = {
+    B: 1,
+    KB: 1024,
+    MB: 1024 ** 2,
+    GB: 1024 ** 3,
+    TB: 1024 ** 4,
+  };
+  return Math.max(0, Math.round(value * (factors[unit] ?? 1)));
+};
+
+const applyRecycleQuota = () => {
+  if (settings.value === null) return;
+
+  const parsed = parseRecycleQuota(recycleQuotaText.value);
+  if (parsed === null) {
+    $showError(t("recycle.quotaInvalid"));
+    recycleQuotaText.value = settings.value.recycleQuotaBytes
+      ? formatBytes(settings.value.recycleQuotaBytes)
+      : "";
+    return;
+  }
+
+  settings.value.recycleQuotaBytes = parsed;
+  recycleQuotaText.value = parsed ? formatBytes(parsed) : "";
+};
+
 // Define funcs
 const capitalize = (name: string, where: string | RegExp = "_") => {
   if (where === "caps") where = /(?=[A-Z])/;
@@ -330,6 +393,7 @@ const capitalize = (name: string, where: string | RegExp = "_") => {
 const save = async () => {
   if (settings.value === null) return false;
   applyChunkSize();
+  applyRecycleQuota();
   const newSettings: ISettings = {
     ...settings.value,
     shell:
@@ -430,6 +494,9 @@ onMounted(async () => {
     originalSettings.value = original;
     settings.value = newSettings;
     shellValue.value = newSettings.shell.join(" ");
+    recycleQuotaText.value = newSettings.recycleQuotaBytes
+      ? formatBytes(newSettings.recycleQuotaBytes)
+      : "";
   } catch (err) {
     if (err instanceof Error) {
       error.value = err;

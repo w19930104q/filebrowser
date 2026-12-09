@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"errors"
+
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
 	"github.com/filebrowser/filebrowser/v2/rules"
 	"github.com/filebrowser/filebrowser/v2/users"
@@ -58,6 +60,16 @@ func (s *Storage) Get() (*Settings, error) {
 		set.DirMode = DefaultDirMode
 	}
 
+	if set.RecycleRetentionDays == 0 {
+		set.RecycleRetentionDays = DefaultRecycleRetentionDays
+	}
+	if set.RecycleRetentionDays < 1 || set.RecycleRetentionDays > MaxRecycleRetentionDays {
+		return nil, errors.New("recycle retention days must be between 1 and 3650")
+	}
+	if set.RecycleQuotaBytes < 0 {
+		return nil, errors.New("recycle quota bytes must be non-negative")
+	}
+
 	return set, nil
 }
 
@@ -73,6 +85,16 @@ var defaultEvents = []string{
 func (s *Storage) Save(set *Settings) error {
 	if len(set.Key) == 0 {
 		return fberrors.ErrEmptyKey
+	}
+
+	if set.RecycleRetentionDays == 0 {
+		set.RecycleRetentionDays = DefaultRecycleRetentionDays
+	}
+	if set.RecycleRetentionDays < 1 || set.RecycleRetentionDays > MaxRecycleRetentionDays {
+		return errors.New("recycle retention days must be between 1 and 3650")
+	}
+	if set.RecycleQuotaBytes < 0 {
+		return errors.New("recycle quota bytes must be non-negative")
 	}
 
 	if set.Defaults.Locale == "" {

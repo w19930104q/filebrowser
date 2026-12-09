@@ -10,6 +10,7 @@ import Settings from "@/views/Settings.vue";
 import GlobalSettings from "@/views/settings/Global.vue";
 import ProfileSettings from "@/views/settings/Profile.vue";
 import Shares from "@/views/settings/Shares.vue";
+import Recycle from "@/views/Recycle.vue";
 import Errors from "@/views/Errors.vue";
 import { useAuthStore } from "@/stores/auth";
 import { baseURL, name } from "@/utils/constants";
@@ -22,6 +23,7 @@ const titles = {
   Share: "buttons.share",
   Files: "files.files",
   Settings: "sidebar.settings",
+  Recycle: "sidebar.recycleBin",
   ProfileSettings: "settings.profileSettings",
   Shares: "settings.shareManagement",
   GlobalSettings: "settings.globalSettings",
@@ -60,6 +62,20 @@ const routes = [
         path: ":path*",
         name: "Files",
         component: Files,
+      },
+    ],
+  },
+  {
+    path: "/recycle",
+    component: Layout,
+    meta: {
+      requiresAuth: true,
+    },
+    children: [
+      {
+        path: "",
+        name: "Recycle",
+        component: Recycle,
       },
     ],
   },

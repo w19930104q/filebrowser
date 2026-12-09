@@ -88,6 +88,11 @@ nav .action > * {
   vertical-align: middle;
 }
 
+nav .action.active {
+  background: var(--surfaceSecondary);
+  color: var(--blue);
+}
+
 main {
   min-height: 1em;
   margin: 0 1em 1em auto;

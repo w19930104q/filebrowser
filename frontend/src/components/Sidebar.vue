@@ -16,6 +16,18 @@
         <span>{{ $t("sidebar.myFiles") }}</span>
       </button>
 
+      <router-link
+        v-if="user.perm.delete || user.perm.admin"
+        to="/recycle"
+        class="action"
+        :class="{ active: $route.path === '/recycle' }"
+        :aria-label="$t('sidebar.recycleBin')"
+        :title="$t('sidebar.recycleBin')"
+      >
+        <i class="material-icons">restore_from_trash</i>
+        <span>{{ $t("sidebar.recycleBin") }}</span>
+      </router-link>
+
       <div v-if="user.perm.create">
         <button
           @click="showHover('newDir')"

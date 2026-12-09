@@ -60,6 +60,8 @@ func addConfigFlags(flags *pflag.FlagSet) {
 
 	flags.Uint64("tus.chunkSize", settings.DefaultTusChunkSize, "the tus chunk size")
 	flags.Uint16("tus.retryCount", settings.DefaultTusRetryCount, "the tus retry count")
+	flags.Int("recycleRetentionDays", settings.DefaultRecycleRetentionDays, "number of days deleted files and directories remain in the recycle bin")
+	flags.Int64("recycleQuotaBytes", 0, "total recycle bin capacity in bytes across all users (0 = unlimited)")
 }
 
 func getAuthMethod(flags *pflag.FlagSet, defaults ...interface{}) (settings.AuthMethod, map[string]interface{}, error) {
@@ -235,6 +237,10 @@ func printSettings(ser *settings.Server, set *settings.Settings, auther auth.Aut
 	fmt.Fprintf(w, "\tChunk size:\t%d\n", set.Tus.ChunkSize)
 	fmt.Fprintf(w, "\tRetry count:\t%d\n", set.Tus.RetryCount)
 
+	fmt.Fprintln(w, "\nRecycle Bin:")
+	fmt.Fprintf(w, "\tRetention days:\t%d\n", set.RecycleRetentionDays)
+	fmt.Fprintf(w, "\tQuota bytes:\t%d\n", set.RecycleQuotaBytes)
+
 	fmt.Fprintln(w, "\nDefaults:")
 	fmt.Fprintf(w, "\tScope:\t%s\n", set.Defaults.Scope)
 	fmt.Fprintf(w, "\tDateFormat:\t%t\n", set.Defaults.DateFormat)
@@ -356,6 +362,10 @@ func getSettings(flags *pflag.FlagSet, set *settings.Settings, ser *settings.Ser
 			set.Tus.ChunkSize, err = flags.GetUint64(flag.Name)
 		case "tus.retryCount":
 			set.Tus.RetryCount, err = flags.GetUint16(flag.Name)
+		case "recycleRetentionDays":
+			set.RecycleRetentionDays, err = flags.GetInt(flag.Name)
+		case "recycleQuotaBytes":
+			set.RecycleQuotaBytes, err = flags.GetInt64(flag.Name)
 		}
 
 		if err != nil {
