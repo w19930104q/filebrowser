@@ -169,7 +169,14 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 		}
 
 		err = d.RunHook(func() error {
-			info, writeErr := writeFile(d.user.Fs, r.URL.Path, r.Body, d.settings.FileMode, d.settings.DirMode)
+			info, writeErr := writeUploadAtomically(
+				d,
+				r.URL.Path,
+				r.Body,
+				r.ContentLength,
+				d.settings.FileMode,
+				d.settings.DirMode,
+			)
 			if writeErr != nil {
 				return writeErr
 			}
@@ -180,7 +187,11 @@ func resourcePostHandler(fileCache FileCache) handleFunc {
 		}, "upload", r.URL.Path, "", d.user)
 
 		if err != nil {
-			_ = d.user.Fs.RemoveAll(r.URL.Path)
+			// writeUploadAtomically removes its temporary file on failure and
+			// only renames it after a complete sync. Do not delete the
+			// destination here: an overwrite that failed before commit must
+			// preserve the previous complete file.
+			return errToStatus(err), err
 		}
 
 		return errToStatus(err), err
@@ -206,7 +217,14 @@ var resourcePutHandler = withUser(func(w http.ResponseWriter, r *http.Request, d
 	}
 
 	err = d.RunHook(func() error {
-		info, writeErr := writeFile(d.user.Fs, r.URL.Path, r.Body, d.settings.FileMode, d.settings.DirMode)
+		info, writeErr := writeUploadAtomically(
+			d,
+			r.URL.Path,
+			r.Body,
+			r.ContentLength,
+			d.settings.FileMode,
+			d.settings.DirMode,
+		)
 		if writeErr != nil {
 			return writeErr
 		}
@@ -394,7 +412,16 @@ func patchAction(ctx context.Context, action, src, dst string, d *data, fileCach
 			return fberrors.ErrPermissionDenied
 		}
 
-		return fileutils.Copy(d.user.Fs, src, dst, d.settings.FileMode, d.settings.DirMode)
+		return withAccountQuotaLock(d, func() error {
+			delta, err := copyQuotaDelta(d.user.Fs, src, dst)
+			if err != nil {
+				return err
+			}
+			if err := d.quota.CheckDeltaLocked(d.user.StorageLimit, d.user.Fs, d.user.ID, delta); err != nil {
+				return err
+			}
+			return fileutils.Copy(d.user.Fs, src, dst, d.settings.FileMode, d.settings.DirMode)
+		})
 	case "rename":
 		if !d.user.Perm.Rename {
 			return fberrors.ErrPermissionDenied
@@ -420,7 +447,16 @@ func patchAction(ctx context.Context, action, src, dst string, d *data, fileCach
 			return err
 		}
 
-		return fileutils.MoveFile(d.user.Fs, src, dst, d.settings.FileMode, d.settings.DirMode)
+		return withAccountQuotaLock(d, func() error {
+			delta, err := moveQuotaDelta(d.user.Fs, src, dst)
+			if err != nil {
+				return err
+			}
+			if err := d.quota.CheckDeltaLocked(d.user.StorageLimit, d.user.Fs, d.user.ID, delta); err != nil {
+				return err
+			}
+			return fileutils.MoveFile(d.user.Fs, src, dst, d.settings.FileMode, d.settings.DirMode)
+		})
 	default:
 		return fmt.Errorf("unsupported action %s: %w", action, fberrors.ErrInvalidRequestParams)
 	}

@@ -90,6 +90,10 @@ options you want to change.`,
 			return err
 		}
 
+		if err := applyStorageLimitFlag(flags, user); err != nil {
+			return err
+		}
+
 		if newUsername != "" {
 			user.Username = newUsername
 		}

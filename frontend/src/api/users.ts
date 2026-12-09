@@ -8,6 +8,10 @@ export async function get(id: number) {
   return fetchJSON<IUser>(`/api/users/${id}`, {});
 }
 
+export async function usage(id: number) {
+  return fetchJSON<IUserUsage>(`/api/users/${id}/usage`, {});
+}
+
 export async function create(user: IUser, currentPassword: string) {
   const res = await fetchURL(`/api/users`, {
     method: "POST",

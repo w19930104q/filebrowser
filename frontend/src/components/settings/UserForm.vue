@@ -38,6 +38,29 @@
     </p>
 
     <p>
+      <label for="storageLimit">{{ t("settings.storageLimit") }}</label>
+      <input
+        id="storageLimit"
+        class="input input--block"
+        type="number"
+        min="0"
+        step="1"
+        inputmode="numeric"
+        :value="user.storageLimit ?? ''"
+        :placeholder="t('settings.storageLimitPlaceholder')"
+        @input="onStorageLimitInput"
+      />
+    </p>
+    <p class="small">{{ t("settings.storageLimitHelp") }}</p>
+    <p v-if="user.storageUsed != null" class="small">
+      {{
+        t("settings.storageUsed", {
+          used: formatByteSize(user.storageUsed ?? 0),
+        })
+      }}
+    </p>
+
+    <p>
       <label for="locale">{{ t("settings.language") }}</label>
       <languages
         class="input input--block"
@@ -72,6 +95,7 @@ import Rules from "./Rules.vue";
 import Permissions from "./Permissions.vue";
 import Commands from "./Commands.vue";
 import { enableExec } from "@/utils/constants";
+import { formatByteSize } from "@/utils/bytes";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -103,6 +127,19 @@ const scopePlaceholder = computed(() =>
 const displayHomeDirectoryCheckbox = computed(
   () => props.isNew && createUserDirData.value
 );
+
+const onStorageLimitInput = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.value.trim() === "") {
+    props.user.storageLimit = null;
+    return;
+  }
+
+  const value = Number(input.value);
+  if (Number.isFinite(value) && value >= 0) {
+    props.user.storageLimit = Math.trunc(value);
+  }
+};
 
 watch(
   () => props.user,

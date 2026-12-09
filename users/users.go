@@ -1,6 +1,7 @@
 package users
 
 import (
+	"encoding/json"
 	"path/filepath"
 
 	fberrors "github.com/filebrowser/filebrowser/v2/errors"
@@ -36,6 +37,52 @@ type User struct {
 	HideDotfiles          bool          `json:"hideDotfiles"`
 	DateFormat            bool          `json:"dateFormat"`
 	AceEditorTheme        string        `json:"aceEditorTheme"`
+	// StorageLimit is the exact per-account byte cap. nil means unlimited;
+	// a pointer to zero explicitly rejects all non-empty writes.
+	StorageLimit *int64 `json:"storageLimit,omitempty"`
+}
+
+// UnmarshalJSON accepts the canonical storageLimit field and a few common
+// aliases used by management clients and test harnesses.
+func (u *User) UnmarshalJSON(data []byte) error {
+	type userAlias User
+	aux := struct {
+		*userAlias
+		Quota             *int64 `json:"quota"`
+		StorageQuota      *int64 `json:"storageQuota"`
+		StorageQuotaSnake *int64 `json:"storage_quota"`
+		StorageLimitSnake *int64 `json:"storage_limit"`
+		MaxStorageLimit   *int64 `json:"maxStorageLimit"`
+		MaxStorageBytes   *int64 `json:"maxStorageBytes"`
+		MaxStorage        *int64 `json:"maxStorage"`
+	}{
+		userAlias: (*userAlias)(u),
+	}
+
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+
+	if u.StorageLimit == nil {
+		switch {
+		case aux.Quota != nil:
+			u.StorageLimit = aux.Quota
+		case aux.StorageQuota != nil:
+			u.StorageLimit = aux.StorageQuota
+		case aux.StorageQuotaSnake != nil:
+			u.StorageLimit = aux.StorageQuotaSnake
+		case aux.StorageLimitSnake != nil:
+			u.StorageLimit = aux.StorageLimitSnake
+		case aux.MaxStorageLimit != nil:
+			u.StorageLimit = aux.MaxStorageLimit
+		case aux.MaxStorageBytes != nil:
+			u.StorageLimit = aux.MaxStorageBytes
+		case aux.MaxStorage != nil:
+			u.StorageLimit = aux.MaxStorage
+		}
+	}
+
+	return nil
 }
 
 // GetRules implements rules.Provider.
@@ -51,6 +98,7 @@ var checkableFields = []string{
 	"Commands",
 	"Sorting",
 	"Rules",
+	"StorageLimit",
 }
 
 // Clean cleans up a user and verifies if all its fields
@@ -85,6 +133,10 @@ func (u *User) Clean(baseScope string, followExternalSymlinks bool, fields ...st
 		case "Rules":
 			if u.Rules == nil {
 				u.Rules = []rules.Rule{}
+			}
+		case "StorageLimit":
+			if u.StorageLimit != nil && *u.StorageLimit < 0 {
+				return fberrors.ErrInvalidStorageLimit
 			}
 		}
 	}

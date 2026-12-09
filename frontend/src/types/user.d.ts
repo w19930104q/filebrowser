@@ -3,6 +3,8 @@ interface IUser {
   username: string;
   password: string;
   scope: string;
+  storageLimit?: number | null;
+  storageUsed?: number;
   locale: string;
   perm: Permissions;
   commands: string[];
@@ -24,6 +26,8 @@ interface IUserForm {
   username?: string;
   password?: string;
   scope?: string;
+  storageLimit?: number | null;
+  storageUsed?: number;
   locale?: string;
   perm?: Permissions;
   commands?: string[];
@@ -33,6 +37,15 @@ interface IUserForm {
   singleClick?: boolean;
   redirectAfterCopyMove?: boolean;
   dateFormat?: boolean;
+}
+
+interface IUserUsage {
+  id: number;
+  username: string;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  limited: boolean;
 }
 
 interface Permissions {

@@ -54,6 +54,10 @@ var usersAddCmd = &cobra.Command{
 
 		s.Defaults.Apply(user)
 
+		if err := applyStorageLimitFlag(flags, user); err != nil {
+			return err
+		}
+
 		servSettings, err := st.Settings.GetServer()
 		if err != nil {
 			return err

@@ -27,10 +27,17 @@ var usersCmd = &cobra.Command{
 
 func printUsers(usrs []*users.User) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tUsername\tScope\tLocale\tV. Mode\tS.Click\tRed. After C/M\tAdmin\tExecute\tCreate\tRename\tModify\tDelete\tShare\tDownload\tPwd Lock")
+	fmt.Fprintln(w, "ID\tUsername\tScope\tLocale\tV. Mode\tS.Click\tRed. After C/M\tAdmin\tExecute\tCreate\tRename\tModify\tDelete\tShare\tDownload\tPwd Lock\tStorage Limit")
+
+	formatStorageLimit := func(u *users.User) string {
+		if u.StorageLimit == nil {
+			return "unlimited"
+		}
+		return strconv.FormatInt(*u.StorageLimit, 10)
+	}
 
 	for _, u := range usrs {
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t\n",
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%t\t%s\n",
 			u.ID,
 			u.Username,
 			u.Scope,
@@ -47,6 +54,7 @@ func printUsers(usrs []*users.User) {
 			u.Perm.Share,
 			u.Perm.Download,
 			u.LockPassword,
+			formatStorageLimit(u),
 		)
 	}
 
@@ -82,6 +90,32 @@ func addUserFlags(flags *pflag.FlagSet) {
 	flags.Bool("dateFormat", false, "use date format (true for absolute time, false for relative)")
 	flags.Bool("hideDotfiles", false, "hide dotfiles in file listings")
 	flags.String("aceEditorTheme", "", "ace editor's syntax highlighting theme for users")
+	flags.Int64("storage-limit", -1, "per-user storage limit in bytes; -1 means unlimited, 0 rejects writes")
+}
+
+// applyStorageLimitFlag updates the optional per-user quota. The flag default
+// is -1, but an unset flag must not overwrite an existing user's limit during
+// `users update`; only an explicitly changed flag is applied.
+func applyStorageLimitFlag(flags *pflag.FlagSet, user *users.User) error {
+	if !flags.Changed("storage-limit") {
+		return nil
+	}
+
+	limit, err := flags.GetInt64("storage-limit")
+	if err != nil {
+		return err
+	}
+	if limit < -1 {
+		return errors.New("storage-limit must be -1 (unlimited) or a non-negative byte count")
+	}
+
+	if limit == -1 {
+		user.StorageLimit = nil
+		return nil
+	}
+
+	user.StorageLimit = &limit
+	return nil
 }
 
 func getAndParseViewMode(flags *pflag.FlagSet) (users.ViewMode, error) {

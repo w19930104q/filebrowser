@@ -59,6 +59,9 @@ func NewHandler(
 	users.Handle("/{id:[0-9]+}", monkey(userPutHandler, "")).Methods("PUT")
 	users.Handle("/{id:[0-9]+}", monkey(userGetHandler, "")).Methods("GET")
 	users.Handle("/{id:[0-9]+}", monkey(userDeleteHandler, "")).Methods("DELETE")
+	users.Handle("/{id:[0-9]+}/usage", monkey(userUsageHandler, "")).Methods("GET")
+	users.Handle("/{id:[0-9]+}/storage", monkey(userUsageHandler, "")).Methods("GET")
+	api.Handle("/usage/users/{id:[0-9]+}", monkey(userUsageHandler, "")).Methods("GET")
 
 	api.PathPrefix("/resources/recursive").Handler(monkey(resourceGetRecursiveHandler, "/api/resources/recursive")).Methods("GET")
 	api.PathPrefix("/resources").Handler(monkey(resourceGetHandler, "/api/resources")).Methods("GET")

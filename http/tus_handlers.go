@@ -62,6 +62,11 @@ func tusPostHandler(cache UploadCache) handleFunc {
 			return http.StatusForbidden, nil
 		}
 
+		uploadLength, err := getUploadLength(r)
+		if err != nil || uploadLength < 0 {
+			return http.StatusBadRequest, fmt.Errorf("invalid upload length: %w", err)
+		}
+
 		file, err := files.NewFileInfo(&files.FileOptions{
 			Fs:         d.user.Fs,
 			Path:       r.URL.Path,
@@ -103,35 +108,32 @@ func tusPostHandler(cache UploadCache) handleFunc {
 			fileFlags |= os.O_TRUNC
 		}
 
+		realKey := fsRealPath(d.user.Fs, r.URL.Path)
+		oldSize := regularFileSize(d.user.Fs, r.URL.Path)
+		if _, err := d.quota.BeginTus(
+			d.user.ID,
+			d.user.StorageLimit,
+			d.user.Fs,
+			realKey,
+			uploadLength,
+			oldSize,
+		); err != nil {
+			return errToStatus(err), err
+		}
+
 		openFile, err := d.user.Fs.OpenFile(r.URL.Path, fileFlags, d.settings.FileMode)
 		if err != nil {
+			d.quota.EndTus(d.user.ID, realKey)
 			return errToStatus(err), err
 		}
 		defer openFile.Close()
-
-		file, err = files.NewFileInfo(&files.FileOptions{
-			Fs:         d.user.Fs,
-			Path:       r.URL.Path,
-			Modify:     d.user.Perm.Modify,
-			Expand:     false,
-			ReadHeader: false,
-			Checker:    d,
-			Content:    false,
-		})
-		if err != nil {
-			return errToStatus(err), err
-		}
-
-		uploadLength, err := getUploadLength(r)
-		if err != nil || uploadLength < 0 {
-			return http.StatusBadRequest, fmt.Errorf("invalid upload length: %w", err)
-		}
 
 		// Enables the user to utilize the PATCH endpoint for uploading file data.
 		// The removal callback deletes an abandoned upload through the user's
 		// scoped filesystem, so eviction cannot follow a symlink out of scope.
 		uploadPath := r.URL.Path
-		cache.Register(file.RealPath(), uploadLength, func() error {
+		cache.Register(realKey, uploadLength, func() error {
+			d.quota.EndTus(d.user.ID, realKey)
 			return d.user.Fs.Remove(uploadPath)
 		})
 
@@ -164,7 +166,8 @@ func tusHeadHandler(cache UploadCache) handleFunc {
 			return errToStatus(err), err
 		}
 
-		uploadLength, err := cache.GetLength(file.RealPath())
+		realKey := fsRealPath(d.user.Fs, r.URL.Path)
+		uploadLength, err := cache.GetLength(realKey)
 		if err != nil {
 			return http.StatusNotFound, err
 		}
@@ -218,7 +221,8 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 		return errToStatus(err), err
 	}
 
-	uploadLength, err := cache.GetLength(file.RealPath())
+	realKey := fsRealPath(d.user.Fs, r.URL.Path)
+	uploadLength, err := cache.GetLength(realKey)
 	if err != nil {
 		return http.StatusNotFound, err
 	}
@@ -228,7 +232,7 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 	}
 
 	// Prevent the upload from being evicted during the transfer
-	stop := keepUploadActive(cache, file.RealPath())
+	stop := keepUploadActive(cache, realKey)
 	defer stop()
 
 	switch {
@@ -240,6 +244,13 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 			file.RealPath(),
 			uploadOffset,
 		)
+	}
+
+	// Recheck the account cap after validating the resume offset. The session
+	// accounting and filesystem scan together cover bytes already written and
+	// the declared tail still to come.
+	if err := d.quota.CheckTusChunk(d.user.ID, d.user.StorageLimit, d.user.Fs, realKey); err != nil {
+		return errToStatus(err), err
 	}
 
 	openFile, err := d.user.Fs.OpenFile(r.URL.Path, os.O_WRONLY|os.O_APPEND, d.settings.FileMode)
@@ -265,6 +276,9 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 	remaining := uploadLength - uploadOffset
 	bytesWritten, err := io.Copy(openFile, io.LimitReader(r.Body, remaining+1))
 	if err != nil {
+		// Roll back a chunk whose write failed partway so the file remains at
+		// the last acknowledged offset and can be resumed.
+		_ = openFile.Truncate(uploadOffset)
 		return http.StatusInternalServerError, fmt.Errorf("could not write to file: %w", err)
 	}
 	if bytesWritten > remaining {
@@ -284,9 +298,11 @@ func tusPatchUpload(w http.ResponseWriter, r *http.Request, d *data, cache Uploa
 
 	newOffset := uploadOffset + bytesWritten
 	w.Header().Set("Upload-Offset", strconv.FormatInt(newOffset, 10))
+	d.quota.SetTusOffset(d.user.ID, realKey, newOffset)
 
 	if newOffset >= uploadLength {
-		cache.Complete(file.RealPath())
+		cache.Complete(realKey)
+		d.quota.EndTus(d.user.ID, realKey)
 		_ = d.RunHook(func() error { return nil }, "upload", r.URL.Path, "", d.user)
 	}
 
@@ -311,7 +327,8 @@ func tusDeleteHandler(cache UploadCache) handleFunc {
 			return errToStatus(err), err
 		}
 
-		_, err = cache.GetLength(file.RealPath())
+		realKey := file.RealPath()
+		_, err = cache.GetLength(realKey)
 		if err != nil {
 			return http.StatusNotFound, err
 		}
@@ -321,7 +338,8 @@ func tusDeleteHandler(cache UploadCache) handleFunc {
 			return errToStatus(err), err
 		}
 
-		cache.Complete(file.RealPath())
+		cache.Complete(realKey)
+		d.quota.EndTus(d.user.ID, realKey)
 
 		return http.StatusNoContent, nil
 	})

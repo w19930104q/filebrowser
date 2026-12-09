@@ -1,13 +1,17 @@
 package fbhttp
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	gopath "path"
 	"strconv"
 
+	fberrors "github.com/filebrowser/filebrowser/v2/errors"
+
 	"github.com/tomasen/realip"
 
+	"github.com/filebrowser/filebrowser/v2/quota"
 	"github.com/filebrowser/filebrowser/v2/rules"
 	"github.com/filebrowser/filebrowser/v2/runner"
 	"github.com/filebrowser/filebrowser/v2/settings"
@@ -24,6 +28,7 @@ type data struct {
 	store    *storage.Storage
 	user     *users.User
 	raw      interface{}
+	quota    *quota.Manager
 
 	// checkerPrefix is prepended to every path before evaluating rules. It is
 	// set when the user's filesystem has been rebased onto a subdirectory (as
@@ -96,11 +101,17 @@ func handle(fn handleFunc, prefix string, store *storage.Storage, server *settin
 			return
 		}
 
+		quotaManager := store.Quota
+		if quotaManager == nil {
+			quotaManager = quota.Default()
+		}
+
 		status, err := fn(w, r, &data{
 			Runner:   &runner.Runner{Enabled: server.EnableExec, Settings: settings},
 			store:    store,
 			settings: settings,
 			server:   server,
+			quota:    quotaManager,
 		})
 
 		if status >= 400 || err != nil {
@@ -110,7 +121,7 @@ func handle(fn handleFunc, prefix string, store *storage.Storage, server *settin
 
 		if status != 0 {
 			txt := http.StatusText(status)
-			if status == http.StatusBadRequest && err != nil {
+			if err != nil && (status == http.StatusBadRequest || errors.Is(err, fberrors.ErrStorageQuotaExceeded)) {
 				txt += " (" + err.Error() + ")"
 			}
 			http.Error(w, strconv.Itoa(status)+" "+txt, status)

@@ -19,12 +19,45 @@ import (
 )
 
 var (
-	NonModifiableFieldsForNonAdmin = []string{"Username", "Scope", "LockPassword", "Perm", "Commands", "Rules"}
+	NonModifiableFieldsForNonAdmin = []string{"Username", "Scope", "LockPassword", "Perm", "Commands", "Rules", "StorageLimit"}
 )
 
 type modifyUserRequest struct {
 	modifyRequest
 	Data *users.User `json:"data"`
+}
+
+type userWithUsage struct {
+	*users.User
+	StorageUsed       int64  `json:"storageUsed"`
+	Quota             *int64 `json:"quota,omitempty"`
+	StorageQuota      *int64 `json:"storageQuota,omitempty"`
+	StorageLimitSnake *int64 `json:"storage_limit,omitempty"`
+}
+
+func newUserWithUsage(u *users.User, used int64) userWithUsage {
+	return userWithUsage{
+		User:              u,
+		StorageUsed:       used,
+		Quota:             u.StorageLimit,
+		StorageQuota:      u.StorageLimit,
+		StorageLimitSnake: u.StorageLimit,
+	}
+}
+
+// UserUsageResponse is the per-account occupancy view used by the admin API.
+// Limit is null when the account has no storage cap. Remaining may be negative
+// if an administrator lowered the cap below data already on disk.
+type UserUsageResponse struct {
+	ID           uint   `json:"id"`
+	Username     string `json:"username"`
+	Used         int64  `json:"used"`
+	Limit        *int64 `json:"limit"`
+	StorageLimit *int64 `json:"storageLimit,omitempty"`
+	Quota        *int64 `json:"quota,omitempty"`
+	StorageQuota *int64 `json:"storageQuota,omitempty"`
+	Remaining    *int64 `json:"remaining"`
+	Limited      bool   `json:"limited"`
 }
 
 func getUserID(r *http.Request) (uint, error) {
@@ -76,15 +109,21 @@ var usersGetHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *
 		return http.StatusInternalServerError, err
 	}
 
+	usersWithUsage := make([]userWithUsage, 0, len(users))
 	for _, u := range users {
 		u.Password = ""
+		used, usageErr := d.quota.Usage(u.Fs)
+		if usageErr != nil {
+			return http.StatusInternalServerError, usageErr
+		}
+		usersWithUsage = append(usersWithUsage, newUserWithUsage(u, used))
 	}
 
-	sort.Slice(users, func(i, j int) bool {
-		return users[i].ID < users[j].ID
+	sort.Slice(usersWithUsage, func(i, j int) bool {
+		return usersWithUsage[i].ID < usersWithUsage[j].ID
 	})
 
-	return renderJSON(w, r, users)
+	return renderJSON(w, r, usersWithUsage)
 })
 
 var userGetHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
@@ -101,7 +140,44 @@ var userGetHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 	if !d.user.Perm.Admin {
 		u.Scope = ""
 	}
-	return renderJSON(w, r, u)
+
+	used, err := d.quota.Usage(u.Fs)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	return renderJSON(w, r, newUserWithUsage(u, used))
+})
+
+var userUsageHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
+	u, err := d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, d.raw.(uint))
+	if errors.Is(err, fberrors.ErrNotExist) {
+		return http.StatusNotFound, err
+	}
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+
+	used, err := d.quota.Usage(u.Fs)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+
+	resp := UserUsageResponse{
+		ID:           u.ID,
+		Username:     u.Username,
+		Used:         used,
+		Limit:        u.StorageLimit,
+		StorageLimit: u.StorageLimit,
+		Quota:        u.StorageLimit,
+		StorageQuota: u.StorageLimit,
+		Limited:      u.StorageLimit != nil,
+	}
+	if u.StorageLimit != nil {
+		remaining := *u.StorageLimit - used
+		resp.Remaining = &remaining
+	}
+
+	return renderJSON(w, r, resp)
 })
 
 var userDeleteHandler = withSelfOrAdmin(func(_ http.ResponseWriter, r *http.Request, d *data) (int, error) {

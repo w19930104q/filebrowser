@@ -18,6 +18,7 @@
               <th>{{ t("settings.username") }}</th>
               <th>{{ t("settings.admin") }}</th>
               <th>{{ t("settings.scope") }}</th>
+              <th>{{ t("settings.storage") }}</th>
               <th></th>
             </tr>
 
@@ -28,6 +29,7 @@
                 ><i v-else class="material-icons">close</i>
               </td>
               <td>{{ user.scope }}</td>
+              <td class="small">{{ formatStorage(user) }}</td>
               <td class="small">
                 <router-link :to="'/settings/users/' + user.id"
                   ><i class="material-icons">mode_edit</i></router-link
@@ -48,12 +50,25 @@ import Errors from "@/views/Errors.vue";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { StatusError } from "@/api/utils";
+import { formatByteSize } from "@/utils/bytes";
 
 const error = ref<StatusError | null>(null);
 const users = ref<IUser[]>([]);
 
 const layoutStore = useLayoutStore();
 const { t } = useI18n();
+
+const formatStorage = (user: IUser): string => {
+  const used =
+    user.storageUsed === undefined || user.storageUsed === null
+      ? "—"
+      : formatByteSize(user.storageUsed);
+  const limit =
+    user.storageLimit === undefined || user.storageLimit === null
+      ? t("settings.storageUnlimited")
+      : formatByteSize(user.storageLimit);
+  return `${used} / ${limit}`;
+};
 
 onMounted(async () => {
   layoutStore.loading = true;
