@@ -1,6 +1,9 @@
 package fbhttp
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
@@ -41,6 +44,10 @@ type userInfo struct {
 
 type authToken struct {
 	User userInfo `json:"user"`
+	// SessionVersion is the persisted user generation captured when the token
+	// was issued. Zero is the generation used by tokens created before this
+	// field existed.
+	SessionVersion uint64 `json:"session_version,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -135,12 +142,42 @@ func withUser(fn handleFunc) handleFunc {
 
 		d.user, err = d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, tk.User.ID)
 		if err != nil {
+			if errors.Is(err, fberrors.ErrNotExist) {
+				return http.StatusUnauthorized, nil
+			}
 			return http.StatusInternalServerError, err
+		}
+
+		if !sessionTokenIsCurrent(&tk, r, d.user) {
+			return http.StatusUnauthorized, nil
 		}
 
 		canonicalizeRequestPath(r)
 		return fn(w, r, d)
 	}
+}
+
+// sessionTokenIsCurrent reports whether the JWT belongs to the user's current
+// session generation. An older token is rejected unless it is the exact token
+// that completed a self-service password change and was recorded as the
+// surviving request session.
+func sessionTokenIsCurrent(tk *authToken, r *http.Request, user *users.User) bool {
+	if tk.SessionVersion == user.SessionVersion {
+		return true
+	}
+
+	rawToken, err := (&extractor{}).ExtractToken(r)
+	if err != nil || user.SurvivingSessionTokenHash == "" || rawToken == "" {
+		return false
+	}
+
+	fingerprint := tokenFingerprint(rawToken)
+	return subtle.ConstantTimeCompare([]byte(fingerprint), []byte(user.SurvivingSessionTokenHash)) == 1
+}
+
+func tokenFingerprint(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func withAdmin(fn handleFunc) handleFunc {
@@ -265,6 +302,7 @@ func printToken(w http.ResponseWriter, _ *http.Request, d *data, user *users.Use
 			Username:              user.Username,
 			AceEditorTheme:        user.AceEditorTheme,
 		},
+		SessionVersion: user.SessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenExpirationTime)),

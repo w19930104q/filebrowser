@@ -53,3 +53,9 @@ export async function remove(
     }),
   });
 }
+
+export async function revokeSessions(id: number) {
+  await fetchURL(`/api/users/${id}/sessions/revoke`, {
+    method: "POST",
+  });
+}

@@ -26,6 +26,23 @@ filebrowser config set --recaptcha.host https://recaptcha.net
 
 Where `https://recaptcha.net` is any provider you want.
 
+## Session Revocation
+
+File Browser keeps a persistent session generation on each user record. Every JWT carries the generation it was issued with. When a password is changed, that user's previous generation is advanced immediately; old tokens are rejected by the request authentication middleware with `401 Unauthorized`, including after a service restart.
+
+A user who changes their own password keeps the session that made the change. The web client rotates its JWT through `/api/renew`; the exact token used by the password-change request is also retained as the surviving request session. All other tokens from earlier logins are invalidated.
+
+An administrator can revoke every session for a user from the Users settings page (the logout icon in the user row), or call:
+
+```http
+POST /api/users/{id}/sessions/revoke
+X-Auth: <administrator JWT>
+```
+
+The revocation is persisted in the database and remains effective after restart. A request that has already passed authentication and is still running (for example, a large file upload) is not canceled; its handler can finish. The next request using the old session is rejected.
+
+The trusted proxy authentication flow keeps its existing header assertion and expired-token behavior. The session generation check is a comparison against the user record that every authenticated request already loads, so it does not add another storage lookup.
+
 ## Proxy Header
 
 If you have a reverse proxy you want to use to login your users, you do it via our `proxy` authentication method. To configure this method, your proxy must send an HTTP header containing the username of the logged in user:

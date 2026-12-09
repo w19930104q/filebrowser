@@ -19,23 +19,36 @@ const (
 
 // User describes a user.
 type User struct {
-	ID                    uint          `storm:"id,increment" json:"id"`
-	Username              string        `storm:"unique" json:"username"`
-	Password              string        `json:"password"`
-	Scope                 string        `json:"scope"`
-	Locale                string        `json:"locale"`
-	LockPassword          bool          `json:"lockPassword"`
-	ViewMode              ViewMode      `json:"viewMode"`
-	SingleClick           bool          `json:"singleClick"`
-	RedirectAfterCopyMove bool          `json:"redirectAfterCopyMove"`
-	Perm                  Permissions   `json:"perm"`
-	Commands              []string      `json:"commands"`
-	Sorting               files.Sorting `json:"sorting"`
-	Fs                    afero.Fs      `json:"-" yaml:"-"`
-	Rules                 []rules.Rule  `json:"rules"`
-	HideDotfiles          bool          `json:"hideDotfiles"`
-	DateFormat            bool          `json:"dateFormat"`
-	AceEditorTheme        string        `json:"aceEditorTheme"`
+	ID       uint   `storm:"id,increment" json:"id"`
+	Username string `storm:"unique" json:"username"`
+	Password string `json:"password"`
+	// SessionVersion is the durable generation of the user's login sessions.
+	// Tokens carry the version they were issued with. Incrementing this value
+	// invalidates every token issued by an older generation. The value is
+	// stored in the user record, so revocation survives process restarts.
+	SessionVersion uint64 `json:"session_version"`
+	// SurvivingSessionTokenHash optionally identifies the exact token that
+	// performed a self-service password change. That one request session is
+	// allowed to continue even though its token belongs to the previous
+	// generation. It is a SHA-256 fingerprint, not the bearer token itself.
+	SurvivingSessionTokenHash string `json:"surviving_session_token_hash,omitempty"`
+	// SessionSurvivorTokenHash is request-scoped input for Storage.Update and
+	// is never serialized into the database or API response.
+	SessionSurvivorTokenHash string        `json:"-" yaml:"-"`
+	Scope                    string        `json:"scope"`
+	Locale                   string        `json:"locale"`
+	LockPassword             bool          `json:"lockPassword"`
+	ViewMode                 ViewMode      `json:"viewMode"`
+	SingleClick              bool          `json:"singleClick"`
+	RedirectAfterCopyMove    bool          `json:"redirectAfterCopyMove"`
+	Perm                     Permissions   `json:"perm"`
+	Commands                 []string      `json:"commands"`
+	Sorting                  files.Sorting `json:"sorting"`
+	Fs                       afero.Fs      `json:"-" yaml:"-"`
+	Rules                    []rules.Rule  `json:"rules"`
+	HideDotfiles             bool          `json:"hideDotfiles"`
+	DateFormat               bool          `json:"dateFormat"`
+	AceEditorTheme           string        `json:"aceEditorTheme"`
 }
 
 // GetRules implements rules.Provider.

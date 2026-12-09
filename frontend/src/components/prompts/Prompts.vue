@@ -16,6 +16,7 @@ import Help from "./Help.vue";
 import Info from "./Info.vue";
 import Delete from "./Delete.vue";
 import DeleteUser from "./DeleteUser.vue";
+import ForceLogoutUser from "./ForceLogoutUser.vue";
 import Download from "./Download.vue";
 import Rename from "./Rename.vue";
 import Move from "./Move.vue";
@@ -49,6 +50,7 @@ const components = new Map<string, any>([
   ["upload", Upload],
   ["share-delete", ShareDelete],
   ["deleteUser", DeleteUser],
+  ["forceLogoutUser", ForceLogoutUser],
   ["discardEditorChanges", DiscardEditorChanges],
   ["resolve-conflict", ResolveConflict],
   ["current-password", CurrentPassword],

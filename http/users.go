@@ -78,6 +78,7 @@ var usersGetHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *
 
 	for _, u := range users {
 		u.Password = ""
+		u.SurvivingSessionTokenHash = ""
 	}
 
 	sort.Slice(users, func(i, j int) bool {
@@ -98,6 +99,7 @@ var userGetHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 	}
 
 	u.Password = ""
+	u.SurvivingSessionTokenHash = ""
 	if !d.user.Perm.Admin {
 		u.Scope = ""
 	}
@@ -182,6 +184,7 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return http.StatusBadRequest, err
 	}
+	passwordChanged := false
 
 	if d.settings.AuthMethod == auth.MethodJSONAuth {
 		var sensibleFields = map[string]struct{}{
@@ -226,6 +229,7 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 			if err != nil {
 				return http.StatusBadRequest, err
 			}
+			passwordChanged = true
 		} else {
 			var suser *users.User
 			suser, err = d.store.Users.Get(d.server.Root, d.server.FollowExternalSymlinks, d.raw.(uint))
@@ -251,6 +255,7 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 			if err != nil {
 				return http.StatusBadRequest, err
 			}
+			passwordChanged = true
 		}
 
 		for _, f := range NonModifiableFieldsForNonAdmin {
@@ -260,10 +265,43 @@ var userPutHandler = withSelfOrAdmin(func(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	targetID := d.raw.(uint)
+	if passwordChanged && d.user.ID == targetID {
+		// The request that changed the password is itself the surviving
+		// session. Record the exact presented token so the generation rotation
+		// does not interrupt this browser; every other token is rejected.
+		if rawToken, extractErr := (&extractor{}).ExtractToken(r); extractErr == nil {
+			req.Data.SessionSurvivorTokenHash = tokenFingerprint(rawToken)
+		}
+	}
+
 	err = d.store.Users.Update(req.Data, req.Which...)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
 
+	if passwordChanged && d.user.ID == targetID {
+		// The web transport uses this header to rotate its JWT through
+		// /api/renew. The survivor fingerprint keeps that renewal valid even
+		// though the old token belongs to the previous generation.
+		w.Header().Set("X-Renew-Token", "true")
+	}
+
 	return http.StatusOK, nil
+})
+
+var userSessionsRevokeHandler = withAdmin(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {
+	id, err := getUserID(r)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+
+	if err := d.store.Users.RevokeSessions(id); err != nil {
+		return errToStatus(err), err
+	}
+
+	return renderJSON(w, r, map[string]any{
+		"id":      id,
+		"revoked": true,
+	})
 })

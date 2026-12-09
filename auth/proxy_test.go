@@ -48,8 +48,9 @@ func (m *mockUserStore) SaveProvisioned(user *users.User, derivedScope bool) err
 	return m.Save(user)
 }
 
-func (m *mockUserStore) Delete(_ interface{}) error { return nil }
-func (m *mockUserStore) LastUpdate(_ uint) int64    { return 0 }
+func (m *mockUserStore) Delete(_ interface{}) error  { return nil }
+func (m *mockUserStore) LastUpdate(_ uint) int64     { return 0 }
+func (m *mockUserStore) RevokeSessions(_ uint) error { return nil }
 
 func TestProxyAuthCreateUserRestrictsDefaults(t *testing.T) {
 	t.Parallel()

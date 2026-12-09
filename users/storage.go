@@ -2,6 +2,7 @@ package users
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,9 @@ type Store interface {
 	SaveProvisioned(user *User, derivedScope bool) error
 	Delete(id interface{}) error
 	LastUpdate(id uint) int64
+	// RevokeSessions increments the persisted session generation for a user,
+	// which invalidates every JWT issued before the call.
+	RevokeSessions(id uint) error
 }
 
 // Storage is a users storage.
@@ -36,6 +40,11 @@ type Storage struct {
 	back    StorageBackend
 	updated map[uint]int64
 	mux     sync.RWMutex
+
+	// sessionMu serializes read-modify-write updates to SessionVersion and
+	// SurvivingSessionTokenHash so concurrent password changes and forced
+	// revocations cannot lose a generation bump.
+	sessionMu sync.Mutex
 
 	// provision serializes the scope-collision check and the save of newly
 	// provisioned users, which must not interleave. See SaveProvisioned.
@@ -94,7 +103,46 @@ func (s *Storage) Update(user *User, fields ...string) error {
 		return err
 	}
 
-	err = s.back.Update(user, fields...)
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+
+	passwordFieldChanged := hasField(fields, "Password")
+	fullUpdate := len(fields) == 0
+	updateFields := fields
+
+	var current *User
+	if passwordFieldChanged || fullUpdate {
+		current, err = s.back.GetBy(user.ID)
+		if err != nil {
+			return err
+		}
+	}
+
+	if passwordFieldChanged {
+		// An explicit Password update always rotates the session generation.
+		// The HTTP handler supplies the fingerprint of the request's own token
+		// only when a user changes their own password.
+		user.SessionVersion = current.SessionVersion + 1
+		user.SurvivingSessionTokenHash = user.SessionSurvivorTokenHash
+		updateFields = append(append(make([]string, 0, len(fields)+2), fields...),
+			"SessionVersion", "SurvivingSessionTokenHash")
+	} else if fullUpdate {
+		if user.Password != "" && user.Password != current.Password {
+			// CLI, hook and the API's "all" update persist the complete user
+			// and may replace the password hash. A changed hash rotates the
+			// generation just like an explicit Password field update.
+			user.SessionVersion = current.SessionVersion + 1
+			user.SurvivingSessionTokenHash = user.SessionSurvivorTokenHash
+		} else {
+			// A full save can be produced by a client that does not carry the
+			// internal session fields. Preserve the durable revocation state
+			// instead of resetting it to zero.
+			user.SessionVersion = current.SessionVersion
+			user.SurvivingSessionTokenHash = current.SurvivingSessionTokenHash
+		}
+	}
+
+	err = s.back.Update(user, updateFields...)
 	if err != nil {
 		return err
 	}
@@ -103,6 +151,41 @@ func (s *Storage) Update(user *User, fields ...string) error {
 	s.updated[user.ID] = time.Now().Unix()
 	s.mux.Unlock()
 	return nil
+}
+
+// RevokeSessions invalidates all existing tokens for id by advancing the
+// persisted session generation. Any self-password-change survivor is removed,
+// so even the token that performed the revocation is rejected on its next
+// request. The calling request itself has already passed authentication.
+func (s *Storage) RevokeSessions(id uint) error {
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+
+	user, err := s.back.GetBy(id)
+	if err != nil {
+		return err
+	}
+
+	user.SessionVersion++
+	user.SurvivingSessionTokenHash = ""
+
+	if err := s.back.Update(user, "SessionVersion", "SurvivingSessionTokenHash"); err != nil {
+		return err
+	}
+
+	s.mux.Lock()
+	s.updated[id] = time.Now().Unix()
+	s.mux.Unlock()
+	return nil
+}
+
+func hasField(fields []string, name string) bool {
+	for _, field := range fields {
+		if strings.EqualFold(field, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // Save saves the user in a storage.

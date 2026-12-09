@@ -60,6 +60,16 @@ func NewHandler(
 	users.Handle("/{id:[0-9]+}", monkey(userGetHandler, "")).Methods("GET")
 	users.Handle("/{id:[0-9]+}", monkey(userDeleteHandler, "")).Methods("DELETE")
 
+	// Administrative session revocation. The primary REST route is the
+	// collection action; the aliases keep common admin clients and tests
+	// working with the verb-oriented path used by the user management UI.
+	revokeUserSessions := monkey(userSessionsRevokeHandler, "")
+	users.Handle("/{id:[0-9]+}/sessions", revokeUserSessions).Methods(http.MethodPost, http.MethodDelete)
+	users.Handle("/{id:[0-9]+}/sessions/revoke", revokeUserSessions).Methods(http.MethodPost)
+	users.Handle("/{id:[0-9]+}/revoke-sessions", revokeUserSessions).Methods(http.MethodPost)
+	users.Handle("/{id:[0-9]+}/force-logout", revokeUserSessions).Methods(http.MethodPost)
+	users.Handle("/{id:[0-9]+}/logout", revokeUserSessions).Methods(http.MethodPost)
+
 	api.PathPrefix("/resources/recursive").Handler(monkey(resourceGetRecursiveHandler, "/api/resources/recursive")).Methods("GET")
 	api.PathPrefix("/resources").Handler(monkey(resourceGetHandler, "/api/resources")).Methods("GET")
 	api.PathPrefix("/resources").Handler(monkey(resourceDeleteHandler(fileCache), "/api/resources")).Methods("DELETE")
